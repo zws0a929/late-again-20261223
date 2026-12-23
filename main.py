@@ -42,59 +42,50 @@ LINE = (
 MAX_CHARS = 160
 
 
-def validate(line):
-    """Return the cleaned line, or raise ValueError if it breaks rules."""
-    if not isinstance(line, str):
-        raise ValueError("entry must be text")
-    cleaned = line.strip()
-    if not cleaned:
-        raise ValueError("entry must not be empty")
-    if "\n" in cleaned or "\r" in cleaned:
-        raise ValueError("entry must be a single line")
-    if len(cleaned) > MAX_CHARS:
-        raise ValueError(
-            "entry is %d chars, cap is %d" % (len(cleaned), MAX_CHARS)
-        )
-    # The brief, checked in code so a future edit cannot drift:
-    lowered = cleaned.lower()
-    if "late" not in lowered:
-        raise ValueError("the excuse must admit to being late")
-    if "sorry" not in lowered:
-        raise ValueError("the excuse should open with an apology")
-    if "sequel" not in lowered:
-        raise ValueError("the punchline must stay in the line")
-    return cleaned
+def check_line(raw):
+    """Guard the contest gate: one non-empty line, 160 chars tops."""
+    text = raw.strip()
+    problems = []
+    if not text:
+        problems.append("blank entry")
+    if len(text.splitlines()) != 1:
+        problems.append("more than one line")
+    if len(text) > MAX_CHARS:
+        problems.append("%d chars over the %d cap" % (len(text), MAX_CHARS))
+    # Keep the brief honest if anyone edits LINE later:
+    for needed in ("sorry", "late", "sequel"):
+        if needed not in text.lower():
+            problems.append("missing %r" % needed)
+    if problems:
+        raise SystemExit("invalid entry: " + "; ".join(problems))
+    return text
 
 
-def output_path():
-    """Pick /output/entry.txt when that mount exists, else ./entry.txt."""
-    import os
+def destination():
+    """The grader mount when present, else the working directory."""
+    from pathlib import Path
 
-    if os.path.isdir("/output"):
-        return os.path.join("/output", "entry.txt")
-    return os.path.join(os.getcwd(), "entry.txt")
+    mount = Path("/output")
+    folder = mount if mount.is_dir() else Path.cwd()
+    return folder / "entry.txt"
 
 
-def write_entry(line, path):
-    """Write the line plus one trailing newline, mode 0644."""
-    import os
-
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(line + "\n")
+def emit(text):
+    """Write text plus a newline to the destination, readable by all."""
+    target = destination()
+    target.write_text(text + "\n", encoding="utf-8")
     try:
-        os.chmod(path, 0o644)
+        target.chmod(0o644)
     except OSError:
-        # Some mounts ignore chmod; the file content still counts.
-        pass
-    return path
+        pass  # a mount may refuse chmod; content is what is judged
+    return target
 
 
 def main():
-    """Validate the line, write entry.txt, and print the line."""
-    line = validate(LINE)
-    path = output_path()
-    write_entry(line, path)
-    print(line)
+    """Check the excuse, emit entry.txt, echo it for the log."""
+    excuse = check_line(LINE)
+    emit(excuse)
+    print(excuse)
     return 0
 
 
